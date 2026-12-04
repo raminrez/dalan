@@ -2,6 +2,7 @@ import * as pdfjsLib from "pdfjs-dist";
 import * as ort from "onnxruntime-web";
 import { Microscopy } from "../lib/binaMicroscopy";
 import { normalizePersianText } from "../lib/persianNormalizer";
+import { buildParagraphs, type ReconstructedLine } from "../lib/paragraphBuilder";
 import { buildEpubBlob, type EpubImage } from "../lib/epubBuilder";
 import { loadBinaModels } from "../lib/binaModelStore";
 
@@ -309,6 +310,7 @@ function reconstructLinesFromItems(items: TextItemWithBox[], isRTL: boolean): st
   // Group items into lines by Y coordinate with baseline tolerance (~3.5px)
   const Y_TOLERANCE = 3.5;
   const lines: { y: number; items: TextItemWithBox[] }[] = [];
+  const lineMeta: ReconstructedLine[] = [];
 
   for (const item of items) {
     let matchedLine = lines.find((line) => Math.abs(line.y - item.y) <= Y_TOLERANCE);
@@ -331,10 +333,19 @@ function reconstructLinesFromItems(items: TextItemWithBox[], isRTL: boolean): st
     } else {
       line.items.sort((a, b) => a.x - b.x);
     }
-    lineStrings.push(line.items.map((it) => it.str).join(" "));
+    const text = line.items.map((it) => it.str).join(" ").trim();
+    if (text) {
+      const minX = Math.min(...line.items.map((it) => it.x));
+      const maxX = Math.max(...line.items.map((it) => it.x + it.width));
+      const height = Math.max(...line.items.map((it) => it.height));
+      lineStrings.push(text);
+      lineMeta.push({ text, y: line.y, height, width: maxX - minX });
+    }
   }
 
-  return lineStrings.join("\n");
+  // Reconstruct paragraphs from the physical lines (vertical-gap and
+  // short-ends-of-sentence heuristics) instead of dumping one blob per page.
+  return buildParagraphs(lineMeta).join("\n\n");
 }
 
 /**
@@ -740,7 +751,15 @@ self.onmessage = async (e: MessageEvent) => {
         }
 
         const result = await binaEngine.run(imageData);
-        pageText = result.text;
+        // Reconstruct paragraphs from OCR lines: a gap taller than 1.5x the line
+        // starts a new paragraph (Bina emits lines in reading order, top to bottom).
+        const ocrLines: ReconstructedLine[] = result.lines.map((l: any) => ({
+          text: l.text,
+          y: l.box[3], // bottom Y; only gaps between consecutive lines matter
+          height: l.box[3] - l.box[1],
+          width: l.box[2] - l.box[0],
+        }));
+        pageText = buildParagraphs(ocrLines).join("\n\n");
       }
 
       let cleanPageText = normalizePersianText(pageText);

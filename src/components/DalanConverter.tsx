@@ -20,7 +20,7 @@ type Locale = "fa" | "en";
 type ThemeMode = "relay-dark" | "relay-light";
 
 export const APP_VERSION = "v0.1.0-alpha.2";
-export const WASM_CORE_VERSION = "WASM Core v1.2";
+export const WASM_CORE_VERSION = "OCR: Bina 0.4 · ONNX Runtime WASM";
 
 interface Translations {
   appTitle: string;
@@ -215,9 +215,9 @@ const strings: Record<Locale, Translations> = {
       },
       {
         id: "ocr-wasm",
-        title: "موتور OCR کلاینت‌ساید با Tesseract WASM",
-        desc: "تشخیص نویسه‌های اسناد اسکن‌شده به زبان‌های فارسی، عربی و انگلیسی به کمک وب‌اسمبلی و بدون نیاز به سرور ابری.",
-        badge: "WASM",
+        title: "موتور OCR کلاینت‌ساید با بینا ۰٫۴",
+        desc: "تشخیص متن اسناد اسکن‌شده فارسی و عربی با مدل بینا ۰٫۴ میکروسکوپی روی ONNX Runtime (WebAssembly)، بدون نیاز به سرور ابری.",
+        badge: "ONNX",
         icon: "search",
       },
       {
@@ -316,7 +316,7 @@ const strings: Record<Locale, Translations> = {
     privacyArchItems: [
       {
         title: "Sandboxed Web Workers",
-        desc: "pdf.js and Tesseract WASM OCR run inside isolated browser worker threads with no network egress during conversion.",
+        desc: "pdf.js and Bina ONNX OCR (via onnxruntime-web) run inside isolated browser worker threads with no network egress during conversion.",
       },
       {
         title: "In-Memory EPUB Packaging",
@@ -355,9 +355,9 @@ const strings: Record<Locale, Translations> = {
       },
       {
         id: "ocr-wasm",
-        title: "Client-Side Tesseract OCR via WASM",
-        desc: "Extracts text from scanned pages directly on your machine using Tesseract WebAssembly, without third-party vision APIs.",
-        badge: "WASM",
+        title: "Client-Side Bina OCR via ONNX",
+        desc: "Reads scanned Persian and Arabic pages directly on your machine with the Bina 0.4 Microscopy model on onnxruntime-web, without third-party vision APIs.",
+        badge: "ONNX",
         icon: "search",
       },
       {
