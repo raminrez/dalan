@@ -1,10 +1,35 @@
 import * as pdfjsLib from "pdfjs-dist";
-import { createWorker } from "tesseract.js";
+import * as ort from "onnxruntime-web";
+import { Microscopy } from "../lib/binaMicroscopy";
 import { normalizePersianText } from "../lib/persianNormalizer";
 import { buildEpubBlob, type EpubImage } from "../lib/epubBuilder";
+import { loadBinaModels } from "../lib/binaModelStore";
 
 // Setup PDF.js worker from CDN or local
 pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjsLib.version}/pdf.worker.min.mjs`;
+
+// The Bina OCR engine (two detectors + CTC reader), created lazily on first OCR page.
+let binaEngine: any = null;
+
+async function getBinaEngine(): Promise<any> {
+  if (binaEngine) return binaEngine;
+  const files = await loadBinaModels(({ percent }) => {
+    self.postMessage({
+      type: "progress",
+      stage: "ocr_init",
+      percent: 8,
+      message: `دانلود مدل فارسی‌خوان بینا... ${percent}٪`,
+    });
+  });
+  const get = (name: string) => files.get(name)!;
+  binaEngine = await Microscopy.create(ort, {
+    reader: "reader.int8.onnx",
+    load: async (name: string) => new Uint8Array(get(name)),
+    executionProviders: ["wasm"],
+    // the inferred JS options type lacks `load`; pass wide to keep the vendored signature
+  } as any);
+  return binaEngine;
+}
 
 interface ExtractedPageImage {
   filename: string;
@@ -574,7 +599,7 @@ function extractPageTextWithLayout(
 
 self.onmessage = async (e: MessageEvent) => {
   const { fileBuffer, options } = e.data;
-  const { lang = "fas+ara", mode = "auto", title = "کتاب صوتی", author = "نامشخص" } = options || {};
+  const { lang = "fa+ar", mode = "auto", title = "کتاب صوتی", author = "نامشخص", consent = false } = options || {};
 
   try {
     self.postMessage({ type: "progress", stage: "parsing", percent: 5, message: "بارگذاری سند PDF..." });
@@ -590,21 +615,6 @@ self.onmessage = async (e: MessageEvent) => {
       if (!outlineMap.has(h.pageNum)) {
         outlineMap.set(h.pageNum, h.title);
       }
-    }
-
-    let tesseractWorker: any = null;
-    const needsOcr = mode === "ocr";
-
-    const origin = self.location.origin;
-    const tessdataPath = `${origin}/tessdata`;
-
-    if (needsOcr) {
-      self.postMessage({ type: "progress", stage: "ocr_init", percent: 10, message: "آماده‌سازی موتور پردازش تصویر (OCR)..." });
-      tesseractWorker = await createWorker(lang, 1, {
-        langPath: tessdataPath,
-        cacheMethod: "readOnly",
-        gzip: false,
-      });
     }
 
     const pagesData: { pageNum: number; text: string; headingTitle?: string }[] = [];
@@ -662,8 +672,8 @@ self.onmessage = async (e: MessageEvent) => {
           const pageWidth = viewport.width;
 
           // Determine if document/page is predominantly RTL
-          // Based on selected OCR lang ("fas", "ara") or detection
-          const isRTL = lang.includes("fas") || lang.includes("ara") || !lang.includes("eng");
+          // Based on selected content language (ISO codes: "fa" Persian, "ar" Arabic)
+          const isRTL = lang.includes("fa") || lang.includes("ar") || !lang.includes("en");
 
           // Extract text with dual-column segmentation and correct reading order
           pageText = extractPageTextWithLayout(items, pageWidth, isRTL);
@@ -682,27 +692,40 @@ self.onmessage = async (e: MessageEvent) => {
         }
       }
 
-      // If page has no text or is scanned image, run OCR
-      if (!pageText.trim()) {
-        if (!tesseractWorker) {
-          self.postMessage({ type: "progress", stage: "ocr_init", percent: currentPercent, message: "آماده‌سازی OCR..." });
-          tesseractWorker = await createWorker(lang, 1, {
-            langPath: tessdataPath,
-            cacheMethod: "readOnly",
-            gzip: false,
+      // If page has no embedded text (or OCR-only mode), read it with Bina OCR
+      if (!pageText.trim() || mode === "ocr") {
+        if (!binaEngine) {
+          if (!consent) {
+            // CC BY-NC 4.0 model: never fetch weights without the user's licence acceptance
+            self.postMessage({ type: "license-required" });
+            return;
+          }
+          self.postMessage({
+            type: "progress",
+            stage: "ocr_init",
+            percent: currentPercent,
+            message: "آماده‌سازی موتور فارسی‌خوان بینا (اولین اجرا)...",
           });
+          binaEngine = await getBinaEngine();
         }
 
-        // Render page to canvas
-        const viewport = page.getViewport({ scale: 1.5 });
+        // Render page at 200 dpi (Barg's default render resolution)
+        const scale = 200 / 72;
+        const viewport = page.getViewport({ scale });
         const canvas = new OffscreenCanvas(viewport.width, viewport.height);
         const ctx = canvas.getContext("2d")!;
-        await page.render({ canvasContext: ctx as any, viewport }).promise;
+        // White background: PDFs with transparent pages must not render as black
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        await page.render({ canvasContext: ctx as any, canvas, viewport } as any).promise;
 
-        const blob = await canvas.convertToBlob();
+        const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
 
         // Emit thumbnail for live UI feedback
         try {
+          const thumbCanvas = new OffscreenCanvas(Math.min(320, canvas.width), Math.round((Math.min(320, canvas.width) / canvas.width) * canvas.height));
+          thumbCanvas.getContext("2d")!.drawImage(canvas, 0, 0, thumbCanvas.width, thumbCanvas.height);
+          const thumbBlob = await thumbCanvas.convertToBlob({ type: "image/jpeg", quality: 0.7 });
           const reader = new FileReader();
           reader.onloadend = () => {
             self.postMessage({
@@ -711,13 +734,13 @@ self.onmessage = async (e: MessageEvent) => {
               dataUrl: reader.result,
             });
           };
-          reader.readAsDataURL(blob);
+          reader.readAsDataURL(thumbBlob);
         } catch (e) {
           // ignore thumbnail errors
         }
 
-        const { data } = await tesseractWorker.recognize(blob);
-        pageText = data.text;
+        const result = await binaEngine.run(imageData);
+        pageText = result.text;
       }
 
       let cleanPageText = normalizePersianText(pageText);
@@ -753,10 +776,6 @@ self.onmessage = async (e: MessageEvent) => {
         text: cleanPageText,
         headingTitle,
       });
-    }
-
-    if (tesseractWorker) {
-      await tesseractWorker.terminate();
     }
 
     // Group pages into chapters based on detected outlines/headings or safe interval fallback

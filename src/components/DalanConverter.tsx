@@ -49,10 +49,11 @@ interface Translations {
   modeLabel: string;
   modeAuto: string;
   modeOcr: string;
-  langLabel: string;
-  langFaAr: string;
-  langFaOnly: string;
-  langEnOnly: string;
+  ocrEngineLabel: string;
+  ocrEngineDesc: string;
+  ocrLicenseAccept: string;
+  ocrLicenseLink: string;
+  ocrLicenseRequired: string;
   startBtn: string;
   processingTitle: string;
   processingBadge: string;
@@ -138,10 +139,12 @@ const strings: Record<Locale, Translations> = {
     modeLabel: "روش استخراج متن",
     modeAuto: "تشخیص هوشمند (متن مستقیم یا OCR تصویری)",
     modeOcr: "پردازش کامل تصویری (OCR - مناسب اسکن‌ها)",
-    langLabel: "زبان محتوا",
-    langFaAr: "فارسی و عربی (fas + ara)",
-    langFaOnly: "فارسی خالص (fas)",
-    langEnOnly: "انگلیسی (eng)",
+    ocrEngineLabel: "موتور OCR فارسی: بینا ۰٫۴ میکروسکوپی",
+    ocrEngineDesc:
+      "مدل تشخیص متن فارسی بینا (حدود ۱۷ مگابایت) یک‌بار دریافت و در مرورگر شما ذخیره می‌شود. همه‌ی پردازش‌ها محلی می‌مانند.",
+    ocrLicenseAccept: "مدل بینا را می‌پذیرم (",
+    ocrLicenseLink: "لایسنس CC BY-NC 4.0 — غیرتجاری",
+    ocrLicenseRequired: "برای OCR اسکن‌ها، پذیرش لایسنس مدل بینا لازم است.",
     startBtn: "شروع تبدیل به EPUB",
     processingTitle: "در حال پردازش محلی سند",
     processingBadge: "پردازش در وب‌ورکر",
@@ -276,10 +279,12 @@ const strings: Record<Locale, Translations> = {
     modeLabel: "Extraction Pipeline",
     modeAuto: "Auto-detect (Direct digital text or visual OCR)",
     modeOcr: "Full Visual OCR (Recommended for scanned books)",
-    langLabel: "Document Language",
-    langFaAr: "Persian & Arabic (fas + ara)",
-    langFaOnly: "Persian Only (fas)",
-    langEnOnly: "English (eng)",
+    ocrEngineLabel: "Persian OCR engine: Bina 0.4 Microscopy",
+    ocrEngineDesc:
+      "The Bina Persian OCR model (~17 MB) is downloaded once and stored in your browser. All processing stays local.",
+    ocrLicenseAccept: "I accept the Bina model license (",
+    ocrLicenseLink: "CC BY-NC 4.0 — non-commercial",
+    ocrLicenseRequired: "Scanned-book OCR requires accepting the Bina model license first.",
     startBtn: "Start EPUB Conversion",
     processingTitle: "Processing Document Locally",
     processingBadge: "Web Worker Pipeline",
@@ -395,8 +400,8 @@ export function DalanConverter() {
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState("");
   const [author, setAuthor] = useState("");
-  const [lang, setLang] = useState("fas+ara");
   const [mode, setMode] = useState<"auto" | "ocr">("auto");
+  const [ocrConsent, setOcrConsent] = useState(false);
 
   const [status, setStatus] = useState<"idle" | "processing" | "success" | "error">("idle");
   const [progressMsg, setProgressMsg] = useState("");
@@ -518,6 +523,10 @@ export function DalanConverter() {
           if (typeof data.totalPages === "number") setTotalPages(data.totalPages);
         } else if (data.type === "thumbnail") {
           setActiveThumbnail(data.dataUrl);
+        } else if (data.type === "license-required") {
+          setErrorMsg(t.ocrLicenseRequired);
+          setStatus("error");
+          worker.terminate();
         } else if (data.type === "complete") {
           const url = URL.createObjectURL(data.epubBlob);
           setDownloadUrl(url);
@@ -541,8 +550,9 @@ export function DalanConverter() {
       worker.postMessage({
         fileBuffer: buffer,
         options: {
-          lang,
+          lang: "fa+ar",
           mode,
+          consent: ocrConsent,
           title: title || file.name,
           author: author || (locale === "fa" ? "نامشخص" : "Unknown"),
         },
@@ -772,15 +782,23 @@ export function DalanConverter() {
                           <option value="ocr">{t.modeOcr}</option>
                         </NativeSelect>
 
-                        <NativeSelect
-                          label={t.langLabel}
-                          value={lang}
-                          onChange={(e) => setLang(e.target.value)}
-                        >
-                          <option value="fas+ara">{t.langFaAr}</option>
-                          <option value="fas">{t.langFaOnly}</option>
-                          <option value="eng">{t.langEnOnly}</option>
-                        </NativeSelect>
+                        <div className="dalan-lang-switch" role="group" aria-label={t.ocrEngineLabel}>
+                          <Switch isSelected={ocrConsent} onChange={setOcrConsent}>
+                            <span>
+                              {t.ocrLicenseAccept}
+                              <a
+                                href="https://creativecommons.org/licenses/by-nc/4.0/"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                {t.ocrLicenseLink}
+                              </a>
+                              )
+                            </span>
+                          </Switch>
+                        </div>
+                        <p className="chamber-telemetry">{t.ocrEngineDesc}</p>
                       </div>
 
                       <div className="dalan-card-actions">

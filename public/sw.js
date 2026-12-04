@@ -1,5 +1,5 @@
 // Dalan PWA Cache with 60-day (2-month) invalidation strategy
-const CACHE_NAME = 'dalan-cache-v3';
+const CACHE_NAME = 'dalan-cache-v4';
 const CACHE_DURATION_MS = 60 * 24 * 60 * 60 * 1000; // 60 days (~2 months)
 const TIMESTAMP_KEY = 'dalan-cache-timestamp';
 
@@ -47,7 +47,7 @@ self.addEventListener('fetch', (event) => {
       try {
         const networkResponse = await fetch(event.request);
         if (networkResponse.ok && (
-          event.request.url.includes('/tessdata/') || 
+          event.request.url.includes('/bina/') ||
           event.request.url.includes('.ttf') || 
           event.request.url.includes('.wasm')
         )) {

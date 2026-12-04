@@ -42,4 +42,4 @@ Converting Persian and Arabic PDFs into Kindle-compatible reflowable EPUB 3 book
   * Works offline via Progressive Web App (PWA) caching.
 * **Negative & Mitigations:**
   * Processing speed is bound to the client's device CPU/GPU. *Mitigation:* Heavy computation is isolated in a Web Worker, and pages stream sequentially with live progress feedback.
-  * Initial language model download: *Mitigation:* Language weights (`fas.traineddata`) are cached in browser `IndexedDB` after first load.
+  * Initial language model download: *Mitigation:* Bina OCR weights are verified against published SHA-256 digests and cached in browser `IndexedDB` after first load.
